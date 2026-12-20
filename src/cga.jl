@@ -65,14 +65,14 @@ function run_cga(f, lb, ub, rng; N, maxsamples, init, init_keep, localsearch, ma
     end
     pre = bestfit
 
-    # stage 3: Hooke–Jeeves from the best solution, a string sampled from the final model,
+    # stage 3: local search from the best solution, a string sampled from the final model,
     # or both
-    if localsearch && reason !== :evaluations
+    if localsearch !== :none && reason !== :evaluations
         starts = hjstart === :best ? [copy(bestx)] :
                  hjstart === :sampled ? [floats(sample(p, rng))] :
                  [copy(bestx), floats(sample(p, rng))]
         for x0 in starts
-            r = hj(f, x0; maxevals = hjmaxevals)
+            r = local_search(f, x0, localsearch, rng; maxevals = hjmaxevals)
             evals += r.evals
             better(r.fit, bestfit) && ((bestfit, bestx) = (r.fit, r.par))
         end

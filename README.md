@@ -14,7 +14,8 @@ package generalises the machine-coded compact genetic algorithm (MCCGA; Satman &
 | 1. Initial model | from all uniform samples of the box, or from the feasible samples only |
 | 2. EDA | compact GA (`:cga`, i.e. MCCGA), UMDA (`:umda`), extended compact GA (`:ecga`) |
 | Probability model | one probability per bit (`:bits`), or sign and exponent bits modelled jointly (`:ieee`) |
-| 3. Local search | Hooke–Jeeves from the best solution, a sampled solution, or both |
+| 3. Local search | Hooke–Jeeves, MADS-type poll, Hooke–Jeeves then MADS, or Rosenbrock; from the best solution, a sampled solution, or both |
+| Restarts | optional total evaluation budget; complete runs are repeated until it is spent |
 | Constraints | feasibility rules (`:rules`), ε-level selection (`:eps`), static penalty (`:penalty`) |
 
 ## Installation
@@ -71,7 +72,9 @@ mceda(f, lower, upper;
       handling  = :eps,       # :eps, :rules or :penalty
       init      = :uniform,   # :uniform or :feasible
       popsize   = nothing,    # 500 for :cga (step 1/N), 250 for :umda / :ecga
+      localsearch = :hj,      # :hj, :mads, :hj_mads, :rosenbrock or false
       hjstart   = :both,      # :both, :best or :sampled
+      budget    = nothing,    # e.g. 200_000: restart until this many evaluations are spent
       seed      = 1)
 ```
 
@@ -93,6 +96,17 @@ The defaults follow the experiments in the accompanying article:
 - **`init = :feasible`.** Evaluates the `maxsamples` initial points and builds the model
   from the feasible ones. If fewer than `init_keep` of them are feasible, it uses the
   least-violating ones instead. It helps when the feasible region is small.
+- **`localsearch`.**
+  - `:hj` is Hooke–Jeeves, which moves along the coordinate axes, as in MCCGA.
+  - `:mads` polls random orthonormal directions (a simplified mesh adaptive direct search). It can move along active constraints that are not aligned with the axes, where Hooke–Jeeves stalls.
+  - `:hj_mads` runs Hooke–Jeeves and then MADS from its result.
+  - `:rosenbrock` rotates its directions towards the progress made (Rosenbrock's method).
+
+  None of them uses derivatives.
+- **`budget`.** A single run stops when its model converges, often after a few tens of
+  thousands of evaluations. With `budget`, runs are repeated with fresh random numbers
+  until the budget is spent, and the best solution of all runs is returned
+  (`result.runs` gives the number of runs).
 - **`optimizer`.** `:cga` keeps a single probability model. It is the most compact and,
   with a large `popsize`, the most thorough. `:umda` is the cheapest population-based
   option. `:ecga` learns groups of linked bits at about ten times the CPU cost of `:umda`.
@@ -116,14 +130,14 @@ still works but is deprecated.
 |---|---|
 | `minimizer`, `minimum`, `violation`, `feasible` | the best point found |
 | `minimum_before_localsearch`, `violation_before_localsearch` | the best point before the Hooke–Jeeves stage |
-| `evaluations`, `iterations`, `stopreason` | cost of the run and why the EDA stage stopped |
+| `evaluations`, `iterations`, `runs`, `stopreason` | cost of the run, number of runs (restarts), and why the EDA stage stopped |
 | `initial_probabilities`, `final_probabilities` | bit probabilities of the model before and after the EDA stage |
 | `mean_group_size` | mean size of the linkage groups (eCGA) |
 | `options` | the options of the run |
 
 ### Other exported functions
 
-- `hookejeeves(f, x0; startstep, endstep, maxevals)`: the local search on its own. It works with or without constraints.
+- `hookejeeves(f, x0; startstep, endstep, maxevals)`: Hooke–Jeeves on its own. It works with or without constraints.
 - `bits(x)`, `floats(b)`: IEEE-754 encoding and decoding.
 - `EpsSchedule(; theta, Tc, cp)`: the ε schedule for `handling = :eps`.
 

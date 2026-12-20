@@ -11,6 +11,7 @@ module MCEDA
 
 using Random
 using Statistics
+using LinearAlgebra
 
 export mceda, mccga, MCEDAResult
 export constrained, EpsSchedule
@@ -21,6 +22,7 @@ include("encoding.jl")
 include("fitness.jl")
 include("models.jl")
 include("hookejeeves.jl")
+include("localsearch.jl")
 include("cga.jl")
 include("population.jl")
 include("api.jl")
