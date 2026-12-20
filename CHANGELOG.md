@@ -1,3 +1,10 @@
+# 0.3.1
+
+- The default local search of `mceda` is now `:hj_mads` (Hooke–Jeeves followed by the
+  MADS-type poll); `localsearch = true` also means `:hj_mads`. `mccga` keeps
+  Hooke–Jeeves (`:hj`), as in the original algorithm. Pass `localsearch = :hj` to get the
+  0.3.0 behaviour of `mceda`.
+
 # 0.3.0
 
 - New local searches, selected with `localsearch`: `:mads` (MADS-type poll with random

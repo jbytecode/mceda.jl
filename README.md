@@ -72,7 +72,7 @@ mceda(f, lower, upper;
       handling  = :eps,       # :eps, :rules or :penalty
       init      = :uniform,   # :uniform or :feasible
       popsize   = nothing,    # 500 for :cga (step 1/N), 250 for :umda / :ecga
-      localsearch = :hj,      # :hj, :mads, :hj_mads, :rosenbrock or false
+      localsearch = :hj_mads, # :hj_mads, :hj, :mads, :rosenbrock or false
       hjstart   = :both,      # :both, :best or :sampled
       budget    = nothing,    # e.g. 200_000: restart until this many evaluations are spent
       seed      = 1)
@@ -97,9 +97,9 @@ The defaults follow the experiments in the accompanying article:
   from the feasible ones. If fewer than `init_keep` of them are feasible, it uses the
   least-violating ones instead. It helps when the feasible region is small.
 - **`localsearch`.**
+  - `:hj_mads` (default) runs Hooke–Jeeves and then MADS from its result. It was the best option in the experiments of the accompanying article, with and without constraints.
   - `:hj` is Hooke–Jeeves, which moves along the coordinate axes, as in MCCGA.
   - `:mads` polls random orthonormal directions (a simplified mesh adaptive direct search). It can move along active constraints that are not aligned with the axes, where Hooke–Jeeves stalls.
-  - `:hj_mads` runs Hooke–Jeeves and then MADS from its result.
   - `:rosenbrock` rotates its directions towards the progress made (Rosenbrock's method).
 
   None of them uses derivatives.
@@ -117,7 +117,7 @@ The defaults follow the experiments in the accompanying article:
 mccga(f, lower, upper; popsize = 100)   # compact GA, bit model, feasibility rules
 ```
 
-`mccga` is `mceda` with `optimizer = :cga`, `model = :bits` and `handling = :rules`.
+`mccga` is `mceda` with `optimizer = :cga`, `model = :bits`, `handling = :rules` and `localsearch = :hj`.
 `hjstart = :sampled` reproduces the local-search start of the original algorithm. The
 keyword form of version 0.1, `mccga(lower = ..., upper = ..., costfunction = ..., popsize = ...)`,
 still works but is deprecated.

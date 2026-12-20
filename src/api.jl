@@ -109,11 +109,12 @@ clamped into it before `f` is called and the distance moved is added to the viol
   samples are evaluated and counted).
 - `popsize`: virtual population size `N` of the compact GA (step `1/N`; default 500) or
   population size of UMDA/eCGA (default 250).
-- `localsearch = :hj`: the local search of stage 3 — `:hj` (Hooke–Jeeves, coordinate
-  directions, as in MCCGA), `:mads` (MADS-type poll with random orthonormal directions;
+- `localsearch = :hj_mads`: the local search of stage 3 — `:hj_mads` (Hooke–Jeeves, then
+  MADS from its result; the best option in the experiments of the accompanying article),
+  `:hj` (Hooke–Jeeves, coordinate directions, as in MCCGA), `:mads` (MADS-type poll with random orthonormal directions;
   better when the optimum lies on several active constraints not aligned with the axes),
-  `:hj_mads` (Hooke–Jeeves, then MADS from its result), `:rosenbrock` (Rosenbrock's
-  rotating coordinates), or `false` for none (`true` means `:hj`).
+  `:rosenbrock` (Rosenbrock's rotating coordinates), or `false` for none (`true` means
+  `:hj_mads`).
 - `hjstart = :both`: start the local search from the best solution (`:best`), from a
   solution sampled from the final model (`:sampled`, as in the original MCCGA) or from both
   (`:both`; the better result is kept).
@@ -141,7 +142,7 @@ r.minimum, r.feasible
 function mceda(f, lower::AbstractVector{<:Real}, upper::AbstractVector{<:Real};
                optimizer::Symbol = :cga, model::Symbol = :ieee, handling::Symbol = :eps,
                init::Symbol = :uniform, popsize::Union{Nothing,Integer} = nothing,
-               localsearch::Union{Bool,Symbol} = :hj, hjstart::Symbol = :both,
+               localsearch::Union{Bool,Symbol} = :hj_mads, hjstart::Symbol = :both,
                budget::Union{Nothing,Integer} = nothing,
                maxsamples::Integer = 10_000, init_keep::Real = 0.05,
                maxevals::Integer = 5_000_000, hjmaxevals::Integer = 1_000_000,
@@ -156,7 +157,7 @@ function mceda(f, lower::AbstractVector{<:Real}, upper::AbstractVector{<:Real};
     handling in (:rules, :eps, :penalty) || throw(ArgumentError("handling must be :rules, :eps or :penalty"))
     init in (:uniform, :feasible) || throw(ArgumentError("init must be :uniform or :feasible"))
     hjstart in (:best, :sampled, :both) || throw(ArgumentError("hjstart must be :best, :sampled or :both"))
-    ls = localsearch === true ? :hj : localsearch === false ? :none : localsearch
+    ls = localsearch === true ? :hj_mads : localsearch === false ? :none : localsearch
     ls in (:none, LOCALSEARCH...) ||
         throw(ArgumentError("localsearch must be one of $(LOCALSEARCH), true or false"))
     budget === nothing || budget > 0 || throw(ArgumentError("budget must be positive"))
@@ -205,11 +206,11 @@ end
     mccga(f, lower, upper; popsize = 100, kwargs...) -> MCEDAResult
 
 The machine-coded compact genetic algorithm (Satman & Akadal, 2020): [`mceda`](@ref) with
-`optimizer = :cga`, the bit model and Deb's feasibility rules.  Other keywords are passed
+`optimizer = :cga`, the bit model, Deb's feasibility rules and Hooke–Jeeves.  Other keywords are passed
 to `mceda`; `hjstart = :sampled` gives the local-search start of the original algorithm.
 """
-mccga(f, lower, upper; popsize = 100, model = :bits, handling = :rules, kwargs...) =
-    mceda(f, lower, upper; optimizer = :cga, popsize, model, handling, kwargs...)
+mccga(f, lower, upper; popsize = 100, model = :bits, handling = :rules, localsearch = :hj, kwargs...) =
+    mceda(f, lower, upper; optimizer = :cga, popsize, model, handling, localsearch, kwargs...)
 
 """
     mccga(; lower, upper, costfunction, popsize, maxsamples = 10000, constraintfunction = nothing)
