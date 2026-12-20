@@ -1,8 +1,13 @@
-name = "MCCGA"
-uuid = "731b7460-73c8-4471-aa45-99cedcd1e83e"
-authors = ["jbytecode <mhsatman@gmail.com>"]
-version = "0.1.2"
+name = "MCEDA"
+uuid = "12acd39d-de3a-47c7-9cf8-9cd325c5a41a"
+authors = ["Mehmet Hakan Satman", "Emre Akadal"]
+version = "0.2.0"
 
 [deps]
-Optim = "429524aa-4258-5aef-a3af-852621145aeb"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+
+[compat]
+Random = "1"
+Statistics = "1"
+julia = "1.10"
