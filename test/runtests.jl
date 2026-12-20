@@ -78,6 +78,27 @@ shifted(x) = (x[1] - 3.14159)^2 + (x[2] - 2.71828)^2
         @test_throws DimensionMismatch mceda(sphere, [0.0], [1.0, 2.0])
     end
 
+    @testset "local search $ls" for ls in (:hj, :mads, :hj_mads, :rosenbrock)
+        r = mceda(shifted, lb, ub; localsearch = ls, seed = 4)
+        @test r.minimum < 1e-4
+        fv = constrained(sphere; inequalities = x -> [5 - x[1] - x[2]])
+        r = mceda(fv, lb, ub; localsearch = ls, seed = 4)
+        @test r.feasible && abs(r.minimum - 12.5) < 0.05
+    end
+
+    @testset "budget and restarts" begin
+        fv = constrained(sphere; inequalities = x -> [5 - x[1] - x[2]])
+        r = mceda(fv, lb, ub; optimizer = :umda, localsearch = :mads, budget = 60_000, seed = 1)
+        @test r.evaluations == 60_000
+        @test r.runs > 1 && r.stopreason == :budget
+        @test r.feasible && abs(r.minimum - 12.5) < 1e-3
+        r = mceda(sphere, lb, ub; budget = 500, seed = 1)       # interrupted in the first run
+        @test r.evaluations == 500 && r.runs == 1
+        @test_throws ArgumentError mceda(sphere, lb, ub; budget = 0)
+        @test_throws ArgumentError mceda(sphere, lb, ub; localsearch = :nelder)
+        @test mceda(sphere, lb, ub; localsearch = false, seed = 1).options.localsearch == :none
+    end
+
     @testset "mccga" begin
         r = mccga(shifted, lb, ub; seed = 1)
         @test r.options.optimizer == :cga && r.options.model == :bits && r.options.popsize == 100

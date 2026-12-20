@@ -1,3 +1,14 @@
+# 0.3.0
+
+- New local searches, selected with `localsearch`: `:mads` (MADS-type poll with random
+  orthonormal directions), `:hj_mads` (Hooke–Jeeves followed by MADS) and `:rosenbrock`
+  (rotating coordinates); `:hj` stays the default, `false` disables the local search.
+- Restarts: `budget = n` repeats complete runs with fresh random numbers until `n`
+  evaluations are spent and returns the best solution of all runs.
+- `MCEDAResult` has a new field `runs`; `options` records `localsearch` as a symbol and
+  `budget`.
+- New dependency: LinearAlgebra (standard library).
+
 # 0.2.0
 
 - Package renamed from `MCCGA` to `MCEDA`; new entry point `mceda(f, lower, upper; ...)`.

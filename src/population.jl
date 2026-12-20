@@ -250,11 +250,11 @@ function run_population(f, lb, ub, rng; n, linkage, maxsamples, init, init_keep,
         sample_mpm!(pop, sel, groups, rng)
     end
     pre = bestf
-    if localsearch && isfinite(bestf[1])
+    if localsearch !== :none && isfinite(bestf[1])
         rnd() = decode!(zeros(D), pop, rand(rng, 1:n))
         starts = hjstart === :best ? [copy(bestx)] : hjstart === :sampled ? [rnd()] : [copy(bestx), rnd()]
         for x0 in starts
-            r = hj(fc, x0; maxevals = hjmaxevals)
+            r = local_search(fc, x0, localsearch, rng; maxevals = hjmaxevals)
             better(r.fit, bestf) && ((bestf, bestx) = (r.fit, copy(r.par)))
         end
     end

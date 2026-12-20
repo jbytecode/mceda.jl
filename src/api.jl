@@ -11,10 +11,14 @@ Fields
 - `minimum_before_localsearch`, `violation_before_localsearch`: best point of the EDA stage.
 - `evaluations::Int`: calls of the objective, including evaluated initial samples and the
   local search.
-- `iterations::Int`: tournaments (compact optimiser) or generations (UMDA, eCGA).
+- `iterations::Int`: tournaments (compact optimiser) or generations (UMDA, eCGA) of the
+  last complete run.
+- `runs::Int`: number of runs (1 without `budget`; with `budget`, the restarts started,
+  including the one the budget interrupted).
 - `stopreason::Symbol`: why the EDA stage stopped — `:converged` (the model or population
   converged), `:stagnation` (the last `popsize` winners had identical fitness, or no
-  improvement for `stall` generations), `:generations` or `:evaluations`.
+  improvement for `stall` generations), `:generations` or `:evaluations`; `:budget` when
+  restarts were stopped by `budget`.
 - `initial_probabilities`, `final_probabilities`: bit probabilities of the model before and
   after the EDA stage (for the IEEE-aware model, the marginals of the sign/exponent bits).
 - `mean_group_size::Float64`: mean size of the linkage groups (eCGA; 1 otherwise).
@@ -29,6 +33,7 @@ struct MCEDAResult
     violation_before_localsearch::Float64
     evaluations::Int
     iterations::Int
+    runs::Int
     stopreason::Symbol
     initial_probabilities::Vector{Float64}
     final_probabilities::Vector{Float64}
@@ -46,9 +51,27 @@ function Base.show(io::IO, ::MIME"text/plain", r::MCEDAResult)
             " (violation ", r.violation_before_localsearch, ")")
     println(io, "  evaluations : ", r.evaluations)
     println(io, "  iterations  : ", r.iterations, " (stopped: ", r.stopreason, ")")
+    r.runs > 1 && println(io, "  runs        : ", r.runs)
 end
 
 const DEFAULT_POPSIZE = (cga = 500, umda = 250, ecga = 250)
+
+struct BudgetSpent <: Exception end
+
+"Counts evaluations over restarts, keeps the best point, and stops when the budget is spent."
+mutable struct BudgetTracker{F}
+    f::F
+    n::Int
+    limit::Int
+    best::Tuple{Float64,Float64}
+    bestx::Vector{Float64}
+end
+function (t::BudgetTracker)(x)
+    t.n >= t.limit && throw(BudgetSpent())
+    r = fitness(t.f(x)); t.n += 1
+    better(r, t.best) && (t.best = r; t.bestx = copy(x))
+    r
+end
 
 """
     mceda(f, lower, upper; kwargs...) -> MCEDAResult
@@ -60,7 +83,10 @@ strings of their coordinates.  A run has three stages:
 1. an initial probability model (or population) is built from `maxsamples` uniform points
    of the box (or from the feasible ones, `init = :feasible`);
 2. an EDA (`optimizer`) refines it;
-3. Hooke–Jeeves local search ([`hookejeeves`](@ref)) polishes the result.
+3. a derivative-free local search polishes the result.
+
+With `budget`, complete runs are repeated with fresh random numbers until `budget`
+evaluations are spent, and the best solution over all runs is returned.
 
 `f(x)` returns either a number (unconstrained problem) or a tuple `(objective, violation)`
 with `violation ≥ 0` the total constraint violation; [`constrained`](@ref) builds such a
@@ -83,11 +109,17 @@ clamped into it before `f` is called and the distance moved is added to the viol
   samples are evaluated and counted).
 - `popsize`: virtual population size `N` of the compact GA (step `1/N`; default 500) or
   population size of UMDA/eCGA (default 250).
-- `localsearch = true`, `hjstart = :both`: start Hooke–Jeeves from the best solution
-  (`:best`), from a solution sampled from the final model (`:sampled`, as in the original
-  MCCGA) or from both (`:both`; the better result is kept).
+- `localsearch = :hj`: the local search of stage 3 — `:hj` (Hooke–Jeeves, coordinate
+  directions, as in MCCGA), `:mads` (MADS-type poll with random orthonormal directions;
+  better when the optimum lies on several active constraints not aligned with the axes),
+  `:hj_mads` (Hooke–Jeeves, then MADS from its result), `:rosenbrock` (Rosenbrock's
+  rotating coordinates), or `false` for none (`true` means `:hj`).
+- `hjstart = :both`: start the local search from the best solution (`:best`), from a
+  solution sampled from the final model (`:sampled`, as in the original MCCGA) or from both
+  (`:both`; the better result is kept).
+- `budget = nothing`: total number of evaluations for restarts (see above).
 - `maxsamples = 10_000`, `init_keep = 0.05`, `maxevals = 5_000_000` (budget of the EDA
-  stage), `hjmaxevals = 1_000_000` (budget of each local search), `penalty = 1e6`,
+  stage of one run), `hjmaxevals = 1_000_000` (budget of each local search), `penalty = 1e6`,
   `epsschedule = EpsSchedule()`, `tournamentsize = 4`, `maxgens = 1000`, `stall = 50`
   (UMDA/eCGA), `feastol = 1e-8`.
 - `seed`: an integer for a reproducible run, or `rng` to pass a random number generator.
@@ -109,7 +141,8 @@ r.minimum, r.feasible
 function mceda(f, lower::AbstractVector{<:Real}, upper::AbstractVector{<:Real};
                optimizer::Symbol = :cga, model::Symbol = :ieee, handling::Symbol = :eps,
                init::Symbol = :uniform, popsize::Union{Nothing,Integer} = nothing,
-               localsearch::Bool = true, hjstart::Symbol = :both,
+               localsearch::Union{Bool,Symbol} = :hj, hjstart::Symbol = :both,
+               budget::Union{Nothing,Integer} = nothing,
                maxsamples::Integer = 10_000, init_keep::Real = 0.05,
                maxevals::Integer = 5_000_000, hjmaxevals::Integer = 1_000_000,
                penalty::Real = 1e6, epsschedule::EpsSchedule = EpsSchedule(),
@@ -123,24 +156,49 @@ function mceda(f, lower::AbstractVector{<:Real}, upper::AbstractVector{<:Real};
     handling in (:rules, :eps, :penalty) || throw(ArgumentError("handling must be :rules, :eps or :penalty"))
     init in (:uniform, :feasible) || throw(ArgumentError("init must be :uniform or :feasible"))
     hjstart in (:best, :sampled, :both) || throw(ArgumentError("hjstart must be :best, :sampled or :both"))
+    ls = localsearch === true ? :hj : localsearch === false ? :none : localsearch
+    ls in (:none, LOCALSEARCH...) ||
+        throw(ArgumentError("localsearch must be one of $(LOCALSEARCH), true or false"))
+    budget === nothing || budget > 0 || throw(ArgumentError("budget must be positive"))
     lb = Float64.(collect(lower)); ub = Float64.(collect(upper))
     N = popsize === nothing ? DEFAULT_POPSIZE[optimizer] : Int(popsize)
 
     fb = boxed(f, lb, ub)
     fs = handling === :penalty ? penalised(fb, penalty) : fb
     eps = handling === :eps ? epsschedule : nothing
-    common = (; maxsamples, init, init_keep, localsearch, maxevals, hjmaxevals, eps,
+    common = (; maxsamples, init, init_keep, localsearch = ls, maxevals, hjmaxevals, eps,
               hjstart, model)
-    r = optimizer === :cga ? run_cga(fs, lb, ub, rng; N, common...) :
-        run_population(fs, lb, ub, rng; n = N, linkage = optimizer === :ecga,
-                       tournamentsize, maxgens, stall, common...)
+    run(g) = optimizer === :cga ? run_cga(g, lb, ub, rng; N, common...) :
+             run_population(g, lb, ub, rng; n = N, linkage = optimizer === :ecga,
+                            tournamentsize, maxgens, stall, common...)
+    runs = 1
+    if budget === nothing
+        r = run(fs)
+    else
+        tr = BudgetTracker(fs, 0, Int(budget), (Inf, Inf), zeros(length(lb)))
+        last = nothing; runs = 0
+        try
+            while true
+                runs += 1
+                last = run(tr)
+            end
+        catch e
+            e isa BudgetSpent || rethrow()
+        end
+        nb = length(lb) * NBITS
+        r = (x = tr.bestx, fit = tr.best, pre = (NaN, NaN), evals = tr.n,
+             iterations = last === nothing ? 0 : last.iterations, reason = :budget,
+             initialprobs = last === nothing ? fill(NaN, nb) : last.initialprobs,
+             finalprobs = last === nothing ? fill(NaN, nb) : last.finalprobs,
+             meangroup = last === nothing ? 1.0 : last.meangroup)
+    end
 
     # report the objective and violation of the problem itself, not of the penalty
     final = fitness(fb(r.x))
     pre = handling === :penalty ? (NaN, NaN) : r.pre
     MCEDAResult(r.x, final[1], final[2], final[2] <= feastol, pre[1], pre[2], r.evals,
-                r.iterations, r.reason, r.initialprobs, r.finalprobs, r.meangroup,
-                (; optimizer, model, handling, init, popsize = N, localsearch, hjstart))
+                r.iterations, runs, r.reason, r.initialprobs, r.finalprobs, r.meangroup,
+                (; optimizer, model, handling, init, popsize = N, localsearch = ls, hjstart, budget))
 end
 
 """
